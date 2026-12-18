@@ -1,4 +1,13 @@
+> [!CAUTION]
+> **Unofficial, unsupported, and very likely a breach of the Google Terms of
+> Service.** This project is not affiliated with Google. Using it can get your
+> Google account suspended, and it can stop working at any time. Never share
+> `cookies.txt`: a session cookie grants full access to the account it belongs
+> to. Read the [Legal notice](#legal-notice) before using it.
+
 # gemini-web-api
+
+**English** | [Français](readme-fr.md)
 
 Use **Gemini on gemini.google.com as an OpenAI-compatible API** — locally, with
 no API key and no third-party dependency.
@@ -9,12 +18,6 @@ that speaks OpenAI (the official SDKs, OpenCode, LangChain, a shell script…) c
 talk to Gemini. **OpenCode is supported out of the box** — see
 [Use with OpenCode](#use-with-opencode). It also ships with a small
 command-line chat client.
-
-> [!CAUTION]
-> **Unofficial and unsupported.** This talks to a private Google endpoint
-> through your own browser session. It is not affiliated with Google, it
-> probably breaches the Google Terms of Service, and it can stop working at any
-> time. Use it only with an account you own — see [Legal notice](#legal-notice).
 
 ---
 
@@ -27,10 +30,9 @@ imported automatically at every start.
 
 ## Legal notice
 
-> [!CAUTION]
-> **Using this project very likely breaches the Google Terms of Service and can
-> get your Google account suspended.** Never share `cookies.txt`: a session
-> cookie grants full access to the account it belongs to.
+**Using this project very likely breaches the Google Terms of Service and can
+get your Google account suspended.** Never share `cookies.txt`: a session cookie
+grants full access to the account it belongs to.
 
 This project is **not affiliated with, endorsed by, or supported by Google**.
 It works by replaying an authenticated browser session against a private Google
@@ -281,7 +283,8 @@ gemini-web-api/
 │   └── cleanup.py          remove cookies and local traces
 ├── tests/                  unit tests (stdlib unittest)
 ├── .gitignore
-└── README.md
+├── README.md               English
+└── readme-fr.md            French
 ```
 
 ## Options
