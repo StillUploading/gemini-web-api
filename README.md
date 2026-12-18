@@ -6,7 +6,9 @@ no API key and no third-party dependency.
 `gemini-web-api` replays an authenticated browser session against the internal
 Gemini Web endpoint and exposes it over HTTP in the OpenAI format, so any client
 that speaks OpenAI (the official SDKs, OpenCode, LangChain, a shell script…) can
-talk to Gemini. It also ships with a small command-line chat client.
+talk to Gemini. **OpenCode is supported out of the box** — see
+[Use with OpenCode](#use-with-opencode). It also ships with a small
+command-line chat client.
 
 > [!CAUTION]
 > **Unofficial and unsupported.** This talks to a private Google endpoint
@@ -114,6 +116,37 @@ serve.bat
 serve.bat --port 9000
 ```
 
+## Use with OpenCode
+
+OpenCode is the main target: with this project, Gemini Web appears as a normal
+model — no API key, no plugin, and tool calling works.
+
+Start the API, then add the provider to `~/.config/opencode/opencode.jsonc`,
+next to your existing providers:
+
+```jsonc
+"providers": {
+  "gemini-web": {
+    "name": "Gemini Web (local)",
+    "package": "@opencode/ai/providers/openai-compatible",
+    "settings": {
+      "baseURL": "http://127.0.0.1:8765/v1",
+      "apiKey": "local"
+    },
+    "models": {
+      "gemini-web": { "name": "Gemini Web" }
+    }
+  }
+}
+```
+
+Then pick `gemini-web/gemini-web` in `/models`. OpenCode reloads the config
+live, so there is nothing to restart.
+
+On an older OpenCode that still uses the V1 shape, write the same entry under
+`"provider"` with `npm`, `options` and `models.<id>.id` instead of
+`providers`, `package`, `settings` and `modelID`.
+
 ## Command-line client
 
 Interactive mode:
@@ -176,24 +209,7 @@ for chunk in client.chat.completions.create(
 
 ### OpenCode
 
-Add the provider to `~/.config/opencode/opencode.jsonc`, next to your existing
-ones:
-
-```jsonc
-"gemini-web": {
-  "npm": "@ai-sdk/openai-compatible",
-  "name": "Gemini Web (local)",
-  "options": {
-    "baseURL": "http://127.0.0.1:8765/v1",
-    "apiKey": "local"
-  },
-  "models": {
-    "gemini-web": { "id": "gemini-web", "name": "Gemini Web" }
-  }
-}
-```
-
-Start `./serve.sh`, then pick `gemini-web/gemini-web` in `/models`.
+See [Use with OpenCode](#use-with-opencode).
 
 ## How it works
 
