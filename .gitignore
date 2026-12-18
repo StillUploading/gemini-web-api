@@ -1,0 +1,28 @@
+# Local session and secrets
+cookies.txt
+cookies*.txt
+*.har
+.cache/
+
+# Logs and dumps
+*.log
+nohup.out
+request-dumps/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Office lock files
+.~lock.*#
