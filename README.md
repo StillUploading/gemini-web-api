@@ -1,13 +1,14 @@
-# gemini-web
+# gemini-web-api
 
 Use **Gemini on gemini.google.com as an OpenAI-compatible API** — locally, with
 no API key and no third-party dependency.
 
-`gemini-web` replays an authenticated browser session against the internal
+`gemini-web-api` replays an authenticated browser session against the internal
 Gemini Web endpoint and exposes it over HTTP in the OpenAI format, so any client
 that speaks OpenAI (the official SDKs, OpenCode, LangChain, a shell script…) can
 talk to Gemini. It also ships with a small command-line chat client.
 
+> [!CAUTION]
 > **Unofficial and unsupported.** This talks to a private Google endpoint
 > through your own browser session. It is not affiliated with Google, it
 > probably breaches the Google Terms of Service, and it can stop working at any
@@ -24,8 +25,12 @@ imported automatically at every start.
 
 ## Legal notice
 
-This project is **not affiliated with, endorsed by, or supported by Google**.
+> [!CAUTION]
+> **Using this project very likely breaches the Google Terms of Service and can
+> get your Google account suspended.** Never share `cookies.txt`: a session
+> cookie grants full access to the account it belongs to.
 
+This project is **not affiliated with, endorsed by, or supported by Google**.
 It works by replaying an authenticated browser session against a private Google
 endpoint. As such:
 
@@ -79,8 +84,8 @@ You are responsible for how you use this software. If your situation is unclear
 ### Linux / macOS
 
 ```bash
-git clone https://github.com/StillUploading/gemini-web gemini-web
-cd gemini-web
+git clone https://github.com/StillUploading/gemini-web-api gemini-web-api
+cd gemini-web-api
 
 ./chat.sh "Explain black holes in simple terms"
 ```
@@ -88,8 +93,8 @@ cd gemini-web
 ### Windows
 
 ```bat
-git clone https://github.com/StillUploading/gemini-web gemini-web
-cd gemini-web
+git clone https://github.com/StillUploading/gemini-web-api gemini-web-api
+cd gemini-web-api
 
 chat.bat "Explain black holes in simple terms"
 ```
@@ -243,7 +248,7 @@ because the call must be detected before anything is sent to the client.
 ## Project layout
 
 ```
-gemini-web/
+gemini-web-api/
 ├── chat.sh    chat.bat     launchers (Unix + Windows)
 ├── serve.sh   serve.bat
 ├── cleanup.sh cleanup.bat
