@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
@@ -48,6 +47,10 @@ class GeminiError(Exception):
 
 class AuthError(GeminiError):
     """Expired cookies or token: an automatic recovery may help."""
+
+
+class TransientError(GeminiError):
+    """Temporary network or server failure: retrying may succeed."""
 
 
 def load_cookie_header(path: Path) -> str:
@@ -174,8 +177,9 @@ class GeminiChat:
         if not self.cookie_path:
             return
         try:
-            self.cookie_path.write_text(self.cookie_header + "\n", encoding="utf-8")
-            os.chmod(self.cookie_path, 0o600)
+            cookie_import.write_private_file(
+                self.cookie_path, self.cookie_header + "\n"
+            )
         except OSError:
             pass
 
@@ -361,18 +365,43 @@ class GeminiChat:
         return cid, rid, texts
 
     def send(self, prompt: str, on_delta=None) -> str:
-        """Send one message. On an expired session, recover and retry once."""
-        try:
-            return self._send_once(prompt, on_delta)
-        except AuthError:
-            # Second chance: re-import the cookies from the browser.
+        """Send one message.
+
+        On an expired session, recover and retry once. On a transient network
+        or server failure, retry up to three times with backoff, but only if
+        nothing has been streamed to the caller yet.
+        """
+        emitted = False
+
+        def track(delta: str):
+            nonlocal emitted
+            if delta:
+                emitted = True
+            if on_delta:
+                on_delta(delta)
+
+        callback = track if on_delta else None
+        retries_left = 3
+        recovered = False
+        while True:
             try:
-                self.recover()
-            except Exception as exc:
-                raise GeminiError(
-                    f"Session expired and automatic recovery failed: {exc}"
-                ) from exc
-            return self._send_once(prompt, on_delta)
+                return self._send_once(prompt, callback)
+            except AuthError:
+                if recovered:
+                    raise
+                recovered = True
+                # Second chance: re-import the cookies from the browser.
+                try:
+                    self.recover()
+                except Exception as exc:
+                    raise GeminiError(
+                        f"Session expired and automatic recovery failed: {exc}"
+                    ) from exc
+            except TransientError:
+                retries_left -= 1
+                if emitted or retries_left <= 0:
+                    raise
+                time.sleep(1.5 * (3 - retries_left))
 
     def _send_once(self, prompt: str, on_delta=None) -> str:
         if self.at is None:
@@ -433,9 +462,14 @@ class GeminiChat:
                 raise AuthError(
                     f"Request refused (HTTP {exc.code}): cookies or token expired."
                 ) from exc
+            if exc.code == 429 or exc.code >= 500:
+                raise TransientError(
+                    f"Gemini temporarily unavailable (HTTP {exc.code})."
+                ) from exc
             raise GeminiError(f"Request refused (HTTP {exc.code}).") from exc
-        except urllib.error.URLError as exc:
-            raise GeminiError(f"Network error: {exc.reason}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise TransientError(f"Network error: {reason}") from exc
         finally:
             self.reqid += 100000
 
@@ -591,11 +625,11 @@ def main(argv=None) -> int:
         except GeminiError as exc:
             print(f"[error] {exc}", file=sys.stderr)
             return 1
-        target.write_text(cookie_header + "\n", encoding="utf-8")
         try:
-            os.chmod(target, 0o600)
-        except OSError:
-            pass
+            cookie_import.write_private_file(target, cookie_header + "\n")
+        except OSError as exc:
+            print(f"[error] could not write {target}: {exc}", file=sys.stderr)
+            return 1
         print(f"Cookies imported into {target} (mode 600).")
         return 0
 

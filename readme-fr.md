@@ -10,14 +10,14 @@
 
 [English](README.md) | **Français**
 
-Utilisez **Gemini sur gemini.google.com comme une API compatible OpenAI** — en
+Utilisez **Gemini sur gemini.google.com comme une API compatible OpenAI**, en
 local, sans clé API et sans dépendance tierce.
 
 `gemini-web-api` rejoue une session navigateur authentifiée contre le point
 d'accès interne de Gemini Web et l'expose en HTTP au format OpenAI. N'importe
 quel client qui parle OpenAI (les SDK officiels, OpenCode, LangChain, un script
 shell…) peut donc dialoguer avec Gemini. **OpenCode est pris en charge
-nativement** — voir [Utilisation avec OpenCode](#utilisation-avec-opencode). Le
+nativement** : voir [Utilisation avec OpenCode](#utilisation-avec-opencode). Le
 projet fournit aussi un petit client de discussion en ligne de commande.
 
 ---
@@ -56,28 +56,28 @@ d'accès privé de Google. En conséquence :
   fonctionner à tout moment, sans préavis.
 
 Vous êtes responsable de l'usage que vous faites de ce logiciel. Si votre
-situation est floue — notamment un usage professionnel ou commercial — consultez
-un avocat.
+situation est floue, notamment pour un usage professionnel ou commercial,
+consultez un avocat.
 
 ## Fonctionnalités
 
-- **Aucune clé API, aucune installation** — uniquement la bibliothèque standard
+- **Aucune clé API, aucune installation** : uniquement la bibliothèque standard
   de Python, pas de `pip install`.
-- **Cookies automatiques** — lit `cookies.sqlite` depuis Zen, Firefox, LibreWolf,
+- **Cookies automatiques** : lit `cookies.sqlite` depuis Zen, Firefox, LibreWolf,
   Waterfox ou Floorp (Linux, macOS, Windows), même navigateur ouvert.
-- **Session durable** — rafraîchit `__Secure-1PSIDTS` via
+- **Session durable** : rafraîchit `__Secure-1PSIDTS` via
   `accounts.google.com/RotateCookies`, et réimporte les cookies automatiquement
   si la session est refusée.
-- **API HTTP compatible OpenAI** — `/v1/models` et `/v1/chat/completions`, JSON
+- **API HTTP compatible OpenAI** : `/v1/models` et `/v1/chat/completions`, JSON
   et streaming SSE.
-- **Appels d'outils** — les `tools` d'OpenAI sont pris en charge via un protocole
+- **Appels d'outils** : les `tools` d'OpenAI sont pris en charge via un protocole
   textuel, avec un parsing JSON tolérant, une nouvelle tentative « routeur » et
   un prompt de continuation.
-- **Continuité de conversation** — les requêtes suivantes poursuivent la même
+- **Continuité de conversation** : les requêtes suivantes poursuivent la même
   discussion Gemini au lieu d'en créer une nouvelle dans l'interface web.
-- **Prompts bornés** — compactage automatique, pour que les instructions ne
+- **Prompts bornés** : compactage automatique, pour que les instructions ne
   soient jamais noyées dans un énorme prompt système d'agent.
-- **Confidentialité d'abord** — les fichiers de cookies sont en mode `600`,
+- **Confidentialité d'abord** : les fichiers de cookies sont en mode `600`,
   jamais journalisés, et la politique CORS n'autorise que les origines locales.
 
 ## Prérequis
@@ -128,7 +128,7 @@ serve.bat --port 9000
 ## Utilisation avec OpenCode
 
 OpenCode est la cible principale : avec ce projet, Gemini Web apparaît comme un
-modèle normal — sans clé API, sans plugin, et les appels d'outils fonctionnent.
+modèle normal, sans clé API et sans plugin, et les appels d'outils fonctionnent.
 
 Démarrez l'API, puis ajoutez le provider à `~/.config/opencode/opencode.jsonc`,
 à côté de vos providers existants :
@@ -222,16 +222,16 @@ Voir [Utilisation avec OpenCode](#utilisation-avec-opencode).
 
 ## Fonctionnement
 
-1. **Cookies** — `gemini_web/cookies.py` copie le `cookies.sqlite` du navigateur
+1. **Cookies** : `gemini_web/cookies.py` copie le `cookies.sqlite` du navigateur
    (avec son journal WAL), ne garde que les cookies envoyés à
    `gemini.google.com`, et les écrit dans `cookies.txt` (mode `600`).
-2. **Jetons** — le client charge `/app` avec ces cookies et en extrait le jeton
+2. **Jetons** : le client charge `/app` avec ces cookies et en extrait le jeton
    d'accès `SNlM0e`, l'identifiant de session `FdrFJe` et l'étiquette de build
    `cfb2h`.
-3. **Streaming** — le message est posté au point d'accès interne `StreamGenerate`
+3. **Streaming** : le message est posté au point d'accès interne `StreamGenerate`
    sous forme de tableau JSON positionnel ; la réponse est décodée ligne par
    ligne à mesure qu'elle arrive.
-4. **Continuité** — les `cid` / `rid` de la réponse précédente sont réutilisés
+4. **Continuité** : les `cid` / `rid` de la réponse précédente sont réutilisés
    pour conserver la même conversation.
 
 ## Appels d'outils
@@ -253,7 +253,7 @@ La réponse est convertie en vrais `tool_calls` OpenAI (avec
 |---|---|
 | **Prompt de continuation** | Un prompt système d'agent complet pousse Gemini à répondre « je n'ai pas accès à un terminal » et à coller du code au lieu d'appeler un outil. Dès qu'un résultat d'outil existe, le prompt système est abandonné au profit d'un prompt court : outils, demande de l'utilisateur, et trace des actions passées. |
 | **Protocole à la fin** | Le bloc d'outils est ajouté après la transcription, pour ne pas être noyé dans un gros prompt système. |
-| **Compactage** | Seuls les 12 derniers messages sont conservés, les résultats d'outils sont tronqués à 2 000 caractères, et le total est plafonné à 60 000 caractères — en supprimant d'abord les anciens messages, jamais le protocole. |
+| **Compactage** | Seuls les 12 derniers messages sont conservés, les résultats d'outils sont tronqués à 2 000 caractères, et le total est plafonné à 60 000 caractères, en supprimant d'abord les anciens messages, jamais le protocole. |
 | **Parsing tolérant** | Les balises Markdown, le JSON enfoui dans de la prose, les retours à la ligne bruts, les **guillemets doubles non échappés**, les virgules finales, les guillemets typographiques et les liens Markdown sont tous acceptés. Les noms d'outils inconnus sont rejetés. |
 | **Nouvelle tentative ciblée** | En cas de refus explicite ou de code collé, une seconde requête courte (outils + dernière demande + derniers résultats, sans prompt système) est envoyée pour obtenir l'appel. Une réponse textuelle normale ne déclenche rien, donc aucune latence ajoutée. |
 
@@ -322,12 +322,14 @@ gemini-web-api/
 | `--no-browser` | ne pas lire les cookies depuis le navigateur |
 | `--no-rotate` | ne pas rafraîchir la session |
 | `--no-reuse` | nouvelle discussion Gemini à chaque requête (ancien comportement) |
+| `--api-key CLE` | exiger cette clé d'API à chaque requête (optionnel) |
 
 ### Environnement
 
 | Variable | Description |
 |---|---|
-| `GEMINI_DUMP_DIR` | si définie, chaque corps de requête y est écrit en JSON (débogage ; ces fichiers contiennent toute la conversation) |
+| `GEMINI_DUMP_DIR` | si définie, chaque corps de requête y est écrit en JSON (mode `600` ; débogage ; ces fichiers contiennent toute la conversation) |
+| `GEMINI_WEB_API_KEY` | équivalent de `--api-key` |
 
 ## Sécurité et confidentialité
 
@@ -338,17 +340,23 @@ comme un mot de passe.
 Ce que le projet fait pour cela :
 
 - `cookies.txt` est écrit en mode `600` et listé dans `.gitignore`.
-- Aucune valeur de cookie n'est jamais affichée ni journalisée — seulement des
+- Aucune valeur de cookie n'est jamais affichée ni journalisée : seulement des
   comptes et des chemins.
 - Les cookies ne sont envoyés qu'à `gemini.google.com` et, pour la rotation, à
   `accounts.google.com`.
 - **CORS** n'autorise que les origines locales (`localhost`, `127.0.0.1`,
   `::1`). Avec `Access-Control-Allow-Origin: *`, n'importe quel site que vous
   visitez aurait pu piloter votre session via `127.0.0.1:8765`.
-- L'API HTTP n'a **aucune authentification** : elle écoute sur `127.0.0.1` par
-  défaut. Ne l'exposez pas sur une interface publique.
+- L'API HTTP n'a **aucune authentification par défaut** : elle écoute sur
+  `127.0.0.1` par défaut. Ne l'exposez pas sur une interface publique.
+  Utilisez `--api-key` (ou `GEMINI_WEB_API_KEY`) pour exiger une clé ; les
+  clients envoient alors `Authorization: Bearer CLE` ou `X-API-Key: CLE`.
+- Les requêtes avec un en-tête `Host` étranger sont refusées tant que le serveur
+  écoute en loopback (protection contre le DNS rebinding), le corps des requêtes
+  est limité à 10 Mo, et `cookies.txt` est écrit atomiquement avec des
+  permissions réservées au propriétaire quand la plateforme le permet.
 - Si vous publiez ce projet, assurez-vous que `cookies.txt`, `*.har` et
-  `.cache/` n'entrent jamais dans le dépôt — ils sont dans `.gitignore`, et
+  `.cache/` n'entrent jamais dans le dépôt. Ils sont dans `.gitignore`, et
   `./cleanup.sh --verify` vérifie qu'il ne reste rien.
 
 ## Nettoyage
@@ -409,10 +417,11 @@ python3 -m unittest discover -s tests -t .
 ```
 
 Les tests couvrent le parsing JSON tolérant, le compactage des prompts, les
-heuristiques de dérive et le filtrage des cookies.
+heuristiques de dérive, le filtrage des cookies, la validation et la sécurité
+HTTP, les nouvelles tentatives du client et l'écriture privée des fichiers.
 
 ## Licence
 
-[MIT](LICENSE) © 2026 StillUploading — fourni « en l'état », sans garantie
+[MIT](LICENSE) © 2026 StillUploading. Fourni « en l'état », sans garantie
 d'aucune sorte. Voir l'[avis juridique](#avis-juridique) : ce projet est non
 officiel, non affilié à Google, et non supporté.

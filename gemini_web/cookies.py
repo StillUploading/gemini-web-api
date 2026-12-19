@@ -245,15 +245,40 @@ def fetch_cookie_header():
     raise CookieError("No profile contains a signed-in Google session." + detail)
 
 
+def write_private_file(path: Path, text: str) -> None:
+    """Atomically write `text` to `path`, owner-only when supported.
+
+    Writing to a temporary file in the same directory and replacing the target
+    avoids truncating an existing cookie file if the process stops midway.
+    ``chmod`` is best-effort: on Windows file permissions are inherited from
+    the user profile. Newlines are always ``\\n``.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        try:
+            os.chmod(tmp_name, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def fetch_and_save(out_path: Path = DEFAULT_COOKIES, quiet: bool = False):
     """Extract the cookies, write them to `out_path`, return (header, count, db)."""
     header, count, db_path = fetch_cookie_header()
     out_path = Path(out_path)
-    out_path.write_text(header + "\n", encoding="utf-8")
-    try:
-        out_path.chmod(0o600)
-    except OSError:
-        pass
+    write_private_file(out_path, header + "\n")
     if not quiet:
         print(f"{count} Google cookies imported from {db_path}")
         print(f"Written to {out_path} (mode 600)")

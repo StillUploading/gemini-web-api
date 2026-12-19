@@ -16,14 +16,18 @@ This lets OpenCode — or any OpenAI client — use Gemini without an API key.
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import re
+import signal
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .backend import GeminiBackend
+from .client import AuthError, GeminiError
+from .cookies import CookieError
 from .log import log
 from .prompts import (
     build_continuation_prompt,
@@ -36,8 +40,15 @@ from .prompts import (
 from .tools import parse_tool_calls
 
 DEFAULT_MODEL = "gemini-web"
+MAX_BODY_BYTES = 10 * 1024 * 1024
 
 BACKEND: GeminiBackend | None = None
+API_KEY: str | None = None
+BIND_HOST = "127.0.0.1"
+
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+CORS_ALLOW_HEADERS = "Content-Type, Authorization, X-API-Key"
 
 # CORS origins: local machine only. The server exposes an authenticated Google
 # session with no password, so a `*` would let any visited website drive the
@@ -45,6 +56,67 @@ BACKEND: GeminiBackend | None = None
 LOCAL_ORIGIN_RE = re.compile(
     r"^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$"
 )
+
+
+class RequestError(Exception):
+    """Client-side request problem that maps to an HTTP error response."""
+
+    def __init__(self, status: int, message: str, kind="invalid_request_error"):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.kind = kind
+
+
+def _strip_host_header(value: str) -> str:
+    """Return the host part of a Host header, without the port or brackets."""
+    value = value.strip().lower()
+    if value.startswith("["):
+        end = value.find("]")
+        if end != -1:
+            return value[1:end]
+    if value.count(":") == 1:
+        return value.split(":", 1)[0]
+    return value
+
+
+def _host_allowed(host_header: str | None) -> bool:
+    """Reject foreign Host headers to prevent DNS-rebinding attacks.
+
+    The check is only enforced when the server is bound to a loopback address;
+    an explicit non-loopback bind is the operator's choice.
+    """
+    if not host_header:
+        return True
+    bind = (BIND_HOST or "127.0.0.1").strip().lower()
+    bind_host = bind[1:-1] if bind.startswith("[") and bind.endswith("]") else bind
+    if bind_host in LOOPBACK_HOSTS or bind_host.startswith("127."):
+        allowed = set(LOOPBACK_HOSTS)
+        allowed.add(bind_host)
+        return _strip_host_header(host_header) in allowed
+    return True
+
+
+def _validate_payload(payload):
+    """Validate the minimal OpenAI request shape; raise RequestError on bad input."""
+    if not isinstance(payload, dict):
+        raise RequestError(400, "Request body must be a JSON object.")
+    messages = payload.get("messages") or []
+    if not isinstance(messages, list):
+        raise RequestError(400, "'messages' must be a list.")
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict) or not isinstance(message.get("role"), str):
+            raise RequestError(
+                400,
+                f"messages[{index}] must be an object with a string 'role'.",
+            )
+    tools = payload.get("tools") or []
+    if not isinstance(tools, list):
+        raise RequestError(400, "'tools' must be a list.")
+    model = payload.get("model")
+    if model is not None and not isinstance(model, str):
+        raise RequestError(400, "'model' must be a string.")
+    return messages, tools
 
 
 def _tool_error_note() -> str:
@@ -77,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         origin = self._cors_origin()
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
@@ -89,15 +163,61 @@ class Handler(BaseHTTPRequestHandler):
             status, {"error": {"message": message, "type": kind, "code": status}}
         )
 
+    def _supplied_key(self) -> str | None:
+        header = self.headers.get("Authorization") or ""
+        if header.strip():
+            parts = header.strip().split(None, 1)
+            if len(parts) == 2 and parts[0].lower() == "bearer":
+                return parts[1].strip()
+            return None
+        key = self.headers.get("X-API-Key")
+        return key.strip() if key else None
+
+    def _check_access(self) -> bool:
+        """Enforce Host allow-listing and optional API key authentication."""
+        if not _host_allowed(self.headers.get("Host")):
+            self.close_connection = True
+            self._send_error_json(
+                403, "Host header not allowed.", "invalid_request_error"
+            )
+            return False
+        if API_KEY:
+            supplied = self._supplied_key()
+            if supplied is None or not hmac.compare_digest(
+                supplied.encode("utf-8"), API_KEY.encode("utf-8")
+            ):
+                self.close_connection = True
+                self._send_error_json(
+                    401, "Invalid or missing API key.", "authentication_error"
+                )
+                return False
+        return True
+
     def _read_json(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length <= 0:
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None or not raw_length.strip():
             return {}
+        try:
+            length = int(raw_length)
+        except (TypeError, ValueError):
+            self.close_connection = True
+            raise RequestError(400, "Invalid Content-Length header.")
+        if length < 0:
+            self.close_connection = True
+            raise RequestError(400, "Invalid Content-Length header.")
+        if length == 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            self.close_connection = True
+            raise RequestError(
+                413,
+                f"Request body too large (limit {MAX_BODY_BYTES} bytes).",
+            )
         raw = self.rfile.read(length)
         try:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError(f"Invalid JSON: {exc}")
+            raise RequestError(400, f"Invalid JSON: {exc}")
 
     def _chunk(self, data: bytes):
         self.wfile.write(f"{len(data):X}\r\n".encode("ascii"))
@@ -120,20 +240,31 @@ class Handler(BaseHTTPRequestHandler):
     # ----------------------------------------------------------------- routes
 
     def do_OPTIONS(self):
+        if not _host_allowed(self.headers.get("Host")):
+            self.close_connection = True
+            self._send_error_json(
+                403, "Host header not allowed.", "invalid_request_error"
+            )
+            return
         self.send_response(204)
         origin = self._cors_origin()
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "*")
+            self.send_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
             self.send_header("Vary", "Origin")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
+        if not self._check_access():
+            return
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         if path == "/health":
-            self._send_json(200, {"status": "ok"})
+            session = (
+                BACKEND.health() if BACKEND is not None else {"ready": False}
+            )
+            self._send_json(200, {"status": "ok", "session": session})
         elif path == "/v1/models":
             self._send_json(
                 200,
@@ -153,31 +284,43 @@ class Handler(BaseHTTPRequestHandler):
             self._send_error_json(404, f"Unknown route: {path}", "not_found")
 
     def do_POST(self):
+        if not self._check_access():
+            return
         path = self.path.split("?", 1)[0].rstrip("/")
         if path != "/v1/chat/completions":
+            self.close_connection = True
             self._send_error_json(404, f"Unknown route: {path}", "not_found")
             return
 
         try:
             payload = self._read_json()
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
+            messages, tools = _validate_payload(payload)
+        except RequestError as exc:
+            self._send_error_json(exc.status, exc.message, exc.kind)
             return
 
         dump_dir = os.environ.get("GEMINI_DUMP_DIR")
         if dump_dir:
             try:
                 os.makedirs(dump_dir, exist_ok=True)
+                try:
+                    os.chmod(dump_dir, 0o700)
+                except OSError:
+                    pass
                 name = f"{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:6]}.json"
-                with open(os.path.join(dump_dir, name), "w", encoding="utf-8") as fh:
+                dump_path = os.path.join(dump_dir, name)
+                with open(dump_path, "w", encoding="utf-8") as fh:
                     json.dump(payload, fh, ensure_ascii=False, indent=1)
+                try:
+                    os.chmod(dump_path, 0o600)
+                except OSError:
+                    pass
             except OSError:
                 pass
 
-        messages = payload.get("messages") or []
         tools = [
             tool
-            for tool in (payload.get("tools") or [])
+            for tool in tools
             if isinstance(tool, dict) and tool.get("function")
         ]
         allowed_names = {
@@ -346,6 +489,8 @@ class Handler(BaseHTTPRequestHandler):
                         )
                         self._chunk(chunk({}, "stop"))
                     self._chunk(b"data: [DONE]\n\n")
+                except (BrokenPipeError, ConnectionResetError) as exc:
+                    log(f"client disconnected during stream: {exc}")
                 except Exception as exc:  # noqa: BLE001 - forwarded to the client
                     log(f"stream error: {exc}")
                     err = {"error": {"message": str(exc), "type": "api_error"}}
@@ -355,6 +500,7 @@ class Handler(BaseHTTPRequestHandler):
                             + json.dumps(err, ensure_ascii=False).encode("utf-8")
                             + b"\n\n"
                         )
+                        self._chunk(b"data: [DONE]\n\n")
                     except OSError:
                         pass
                 finally:
@@ -373,6 +519,12 @@ class Handler(BaseHTTPRequestHandler):
                         BACKEND.ask(prompt, new_conversation=not continuing),
                         None,
                     )
+            except (AuthError, CookieError) as exc:
+                self._send_error_json(401, str(exc), "authentication_error")
+                return
+            except GeminiError as exc:
+                self._send_error_json(502, str(exc), "backend_error")
+                return
             except Exception as exc:  # noqa: BLE001
                 self._send_error_json(503, str(exc), "backend_error")
                 return
@@ -441,9 +593,23 @@ def main(argv=None) -> int:
         action="store_true",
         help="create a new Gemini chat for every request (legacy behaviour)",
     )
+    parser.add_argument(
+        "--api-key",
+        default=None,
+        help="require this API key (or set GEMINI_WEB_API_KEY)",
+    )
     args = parser.parse_args(argv)
 
-    global BACKEND
+    global BACKEND, API_KEY, BIND_HOST
+    API_KEY = args.api_key or os.environ.get("GEMINI_WEB_API_KEY") or None
+    BIND_HOST = args.host
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.host.startswith(
+        "127."
+    ):
+        log(
+            "warning: binding to a non-loopback address"
+            + ("" if API_KEY else " without an API key")
+        )
     BACKEND = GeminiBackend(
         cookie_path=args.cookies,
         language=args.lang,
@@ -459,10 +625,21 @@ def main(argv=None) -> int:
         BACKEND.ensure()
         log("Gemini session ready")
     except Exception as exc:  # noqa: BLE001
+        BACKEND.error = str(exc)
         log(f"session not ready at startup: {exc}")
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True
+
+    def _handle_sigterm(signum, frame):
+        raise KeyboardInterrupt
+
+    if hasattr(signal, "SIGTERM"):
+        try:
+            signal.signal(signal.SIGTERM, _handle_sigterm)
+        except (OSError, ValueError):
+            pass
+
     log(f"listening on http://{args.host}:{args.port}/v1 (Ctrl+C to stop)")
     try:
         server.serve_forever()

@@ -9,13 +9,13 @@
 
 **English** | [Français](readme-fr.md)
 
-Use **Gemini on gemini.google.com as an OpenAI-compatible API** — locally, with
+Use **Gemini on gemini.google.com as an OpenAI-compatible API**, locally, with
 no API key and no third-party dependency.
 
 `gemini-web-api` replays an authenticated browser session against the internal
 Gemini Web endpoint and exposes it over HTTP in the OpenAI format, so any client
 that speaks OpenAI (the official SDKs, OpenCode, LangChain, a shell script…) can
-talk to Gemini. **OpenCode is supported out of the box** — see
+talk to Gemini. **OpenCode is supported out of the box**: see
 [Use with OpenCode](#use-with-opencode). It also ships with a small
 command-line chat client.
 
@@ -52,26 +52,26 @@ endpoint. As such:
 - The endpoint is private and undocumented: it can change or stop working at
   any moment, without notice.
 
-You are responsible for how you use this software. If your situation is unclear
-— professional or commercial use in particular — ask a lawyer.
+You are responsible for how you use this software. If your situation is unclear,
+in particular for professional or commercial use, ask a lawyer.
 
 ## Features
 
-- **No API key, no install** — Python standard library only, no `pip install`.
-- **Automatic cookies** — reads `cookies.sqlite` from Zen, Firefox, LibreWolf,
+- **No API key, no install**: Python standard library only, no `pip install`.
+- **Automatic cookies**: reads `cookies.sqlite` from Zen, Firefox, LibreWolf,
   Waterfox or Floorp (Linux, macOS, Windows), even while the browser is open.
-- **Session that lasts** — refreshes `__Secure-1PSIDTS` through
+- **Session that lasts**: refreshes `__Secure-1PSIDTS` through
   `accounts.google.com/RotateCookies`, and re-imports the cookies automatically
   if the session is refused.
-- **OpenAI-compatible HTTP API** — `/v1/models` and `/v1/chat/completions`,
+- **OpenAI-compatible HTTP API**: `/v1/models` and `/v1/chat/completions`,
   JSON and SSE streaming.
-- **Tool calling** — OpenAI `tools` are supported through a text protocol with
+- **Tool calling**: OpenAI `tools` are supported through a text protocol with
   tolerant JSON parsing, a router retry and a continuation prompt.
-- **Conversation continuity** — follow-up requests continue the same Gemini
+- **Conversation continuity**: follow-up requests continue the same Gemini
   chat instead of creating a new one in the web UI.
-- **Bounded prompts** — automatic compaction so the instructions are never
+- **Bounded prompts**: automatic compaction so the instructions are never
   drowned in a huge agent system prompt.
-- **Privacy first** — cookie files are mode `600`, never logged, and the CORS
+- **Privacy first**: cookie files are mode `600`, never logged, and the CORS
   policy only allows local origins.
 
 ## Requirements
@@ -121,7 +121,7 @@ serve.bat --port 9000
 ## Use with OpenCode
 
 OpenCode is the main target: with this project, Gemini Web appears as a normal
-model — no API key, no plugin, and tool calling works.
+model, with no API key and no plugin, and tool calling works.
 
 Start the API, then add the provider to `~/.config/opencode/opencode.jsonc`,
 next to your existing providers:
@@ -215,15 +215,15 @@ See [Use with OpenCode](#use-with-opencode).
 
 ## How it works
 
-1. **Cookies** — `gemini_web/cookies.py` copies the browser's `cookies.sqlite`
+1. **Cookies**: `gemini_web/cookies.py` copies the browser's `cookies.sqlite`
    (with its WAL journal), keeps only the cookies sent to `gemini.google.com`,
    and writes them to `cookies.txt` (mode `600`).
-2. **Tokens** — the client loads `/app` with those cookies and extracts the
+2. **Tokens**: the client loads `/app` with those cookies and extracts the
    `SNlM0e` access token, the `FdrFJe` session id and the `cfb2h` build label.
-3. **Streaming** — the message is posted to the internal `StreamGenerate`
+3. **Streaming**: the message is posted to the internal `StreamGenerate`
    endpoint as a positional JSON array; the answer is decoded line by line as
    it arrives.
-4. **Continuity** — `cid` / `rid` from the previous answer are reused to keep
+4. **Continuity**: `cid` / `rid` from the previous answer are reused to keep
    the same conversation.
 
 ## Tool calling
@@ -245,7 +245,7 @@ The answer is converted into real OpenAI `tool_calls` (with
 |---|---|
 | **Continuation prompt** | A full agent system prompt makes Gemini answer "I have no access to a terminal" and paste code instead of calling a tool. Once a tool result exists, the system prompt is dropped for a short prompt: tools, user request, and a trace of past actions. |
 | **Protocol at the end** | The tool block is appended after the transcript, so it is not drowned in a large system prompt. |
-| **Compaction** | Only the last 12 messages are kept, tool results are truncated to 2 000 chars, and the total is capped at 60 000 chars — dropping old messages first, never the protocol. |
+| **Compaction** | Only the last 12 messages are kept, tool results are truncated to 2 000 chars, and the total is capped at 60 000 chars, dropping old messages first, never the protocol. |
 | **Tolerant parsing** | Markdown fences, JSON buried in prose, raw newlines, **unescaped double quotes**, trailing commas, curly quotes and Markdown-wrapped links are all accepted. Unknown tool names are rejected. |
 | **Targeted router retry** | On an explicit refusal or pasted code, a short second request (tools + last request + last results, no system prompt) is sent to get the call. A normal text answer triggers nothing, so there is no added latency. |
 
@@ -313,12 +313,14 @@ gemini-web-api/
 | `--no-browser` | do not read the cookies from the browser |
 | `--no-rotate` | do not refresh the session |
 | `--no-reuse` | new Gemini chat for every request (legacy behaviour) |
+| `--api-key KEY` | require this API key on every request (optional) |
 
 ### Environment
 
 | Variable | Description |
 |---|---|
-| `GEMINI_DUMP_DIR` | if set, every request body is dumped there as JSON (debugging; these dumps contain the full conversation) |
+| `GEMINI_DUMP_DIR` | if set, every request body is dumped there as JSON (mode `600`; debugging; these dumps contain the full conversation) |
+| `GEMINI_WEB_API_KEY` | same as `--api-key` |
 
 ## Security and privacy
 
@@ -329,16 +331,21 @@ Gemini-specific token: it grants access to the signed-in account. Treat
 What the project does about it:
 
 - `cookies.txt` is written with mode `600` and listed in `.gitignore`.
-- No cookie value is ever printed or logged — only counts and paths.
+- No cookie value is ever printed or logged: only counts and paths.
 - Cookies are only sent to `gemini.google.com` and, for rotation,
   `accounts.google.com`.
 - **CORS** only allows local origins (`localhost`, `127.0.0.1`, `::1`). With
   `Access-Control-Allow-Origin: *`, any website you visit could have driven your
   session through `127.0.0.1:8765`.
-- The HTTP API has **no authentication**: it is bound to `127.0.0.1` by
-  default. Do not expose it on a public interface.
+- The HTTP API has **no authentication by default**: it is bound to
+  `127.0.0.1` by default. Do not expose it on a public interface. Set
+  `--api-key` (or `GEMINI_WEB_API_KEY`) to require a key; clients then send
+  `Authorization: Bearer KEY` or `X-API-Key: KEY`.
+- Requests with a foreign `Host` header are rejected while bound to loopback
+  (DNS-rebinding protection), request bodies are capped at 10 MB, and `cookies.txt`
+  is written atomically with owner-only permissions when supported.
 - If you publish this project, make sure `cookies.txt`, `*.har` and `.cache/`
-  never enter the repository — they are in `.gitignore`, and
+  never enter the repository. They are in `.gitignore`, and
   `./cleanup.sh --verify` checks that nothing is left.
 
 ## Cleaning up
@@ -397,10 +404,11 @@ python3 -m unittest discover -s tests -t .
 ```
 
 The tests cover the tolerant JSON parsing, prompt compaction, the derailment
-heuristics and the cookie filtering.
+heuristics, cookie filtering, HTTP validation and security, client retries and
+private file writes.
 
 ## License
 
-[MIT](LICENSE) © 2026 StillUploading — provided "as is", without warranty of
+[MIT](LICENSE) © 2026 StillUploading. Provided "as is", without warranty of
 any kind. See the [Legal notice](#legal-notice): this project is unofficial,
 not affiliated with Google, and unsupported.

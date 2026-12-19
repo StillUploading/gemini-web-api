@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 from . import cookies as cookie_import
 from .client import GeminiChat, GeminiError
@@ -30,7 +31,7 @@ class GeminiBackend:
         timeout=300,
         reuse_conversation=True,
     ):
-        self.cookie_path = cookie_path or DEFAULT_COOKIES
+        self.cookie_path = Path(cookie_path) if cookie_path else DEFAULT_COOKIES
         self.language = language
         self.use_browser = use_browser
         self.use_rotate = use_rotate
@@ -60,6 +61,15 @@ class GeminiBackend:
 
             header = load_cookie_header(self.cookie_path)
         return header
+
+    def health(self) -> dict:
+        """Non-secret status of the shared session (for /health)."""
+        with self.lock:
+            return {
+                "ready": self.chat is not None and self.error is None,
+                "conversation_reused": self.reuse_conversation,
+                "error": self.error,
+            }
 
     def ensure(self):
         """Prepare the session if needed (idempotent)."""
